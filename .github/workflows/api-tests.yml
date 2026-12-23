@@ -1,0 +1,47 @@
+# Optional CI for this suite.
+#
+# It is set to manual trigger on purpose: a scheduled or push trigger would run
+# on every commit and fail for anyone who has not added the two repository
+# secrets, which makes a portfolio repository look broken to a reviewer.
+#
+# To use it:
+#   1. Settings -> Secrets and variables -> Actions -> New repository secret
+#      SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET.
+#   2. Actions -> "API tests" -> Run workflow.
+
+name: API tests
+
+on:
+  workflow_dispatch:
+
+jobs:
+  newman:
+    name: Run the Postman collection
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install the runner
+        working-directory: tests
+        run: npm install --no-audit --no-fund
+
+      - name: Run the collection
+        working-directory: tests
+        env:
+          CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+        run: |
+          npx newman run ../postman/Spotify-API-Testing.postman_collection.json \
+            -e ../postman/Spotify-API-Testing.postman_environment.json \
+            --env-var "client_id=$CLIENT_ID" \
+            --env-var "client_secret=$CLIENT_SECRET" \
+            --reporters cli \
+            --timeout-request 20000 \
+            --delay-request 150
+
+      - name: Check the API without credentials
+        run: bash scripts/no-credentials-checks.sh

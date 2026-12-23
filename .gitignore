@@ -1,0 +1,15 @@
+# never commit a filled-in environment
+.env
+*.local.json
+postman/*local*.json
+
+# runner output
+tests/node_modules/
+tests/reports/
+node_modules/
+
+# editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

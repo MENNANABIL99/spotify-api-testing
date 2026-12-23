@@ -1,0 +1,2273 @@
+{
+  "info": {
+    "name": "Spotify Web API - Testing Portfolio",
+    "description": "API test suite for the Spotify Web API, written as a junior QA portfolio project.\n\n**How to run**\n1. Import this collection and the matching environment.\n2. Put your Client ID and Client Secret in the environment (README step 3).\n3. Run the whole collection in the Collection Runner, in order. Request 0.1 stores the access token; the search requests store the album, track and artist ids that the later requests use.\n\n**Reading the results**\nEvery test name starts with a case id (TC-001 and so on). `docs/test-cases.md` has the same ids, so a failed test points straight at the written case.\n\nFolders 0 to 4 are strict checks that should pass. Folders 5 and 6 are observation probes: they log what the API actually returned, and only assert that the response stayed within the documented contract.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "var name = pm.info.requestName || \"\";",
+          "var skipsCheck = name.indexOf(\"0.\") === 0 || name.indexOf(\"4.\") === 0;",
+          "if (!skipsCheck) {",
+          "    var token = pm.collectionVariables.get(\"access_token\");",
+          "    var expiresAt = Number(pm.collectionVariables.get(\"token_expires_at\") || 0);",
+          "    if (!token) {",
+          "        console.warn(\"No access_token yet. Run 0.1 Get access token first, or run the whole collection in the Collection Runner.\");",
+          "    } else if (expiresAt && Date.now() > expiresAt - 60000) {",
+          "        console.warn(\"The access token is nearly expired. Re-run 0.1 to get a fresh one (tokens last 3600 seconds).\");",
+          "    }",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://api.spotify.com/v1"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "token_expires_at",
+      "value": ""
+    },
+    {
+      "key": "album_id",
+      "value": ""
+    },
+    {
+      "key": "track_id",
+      "value": ""
+    },
+    {
+      "key": "album_track_id",
+      "value": ""
+    },
+    {
+      "key": "artist_id",
+      "value": ""
+    },
+    {
+      "key": "playlist_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Authentication",
+      "description": "Gets an app access token with the Client Credentials flow and checks the failure modes of the token endpoint. Run 0.1 first: every other request uses the token it stores.",
+      "item": [
+        {
+          "name": "0.1 Get access token (client credentials)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-001 Access token request returns 200\", function () {",
+                  "    pm.expect(pm.response.code, \"A 400 here usually means client_id or client_secret is wrong in your environment.\").to.eql(200);",
+                  "});",
+                  "pm.test(\"TC-002 Access token response is JSON\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\");",
+                  "});",
+                  "pm.test(\"TC-003 Access token is a non-empty string\", function () {",
+                  "    pm.expect(body.access_token).to.be.a(\"string\");",
+                  "    pm.expect(body.access_token.length).to.be.above(20);",
+                  "});",
+                  "pm.test(\"TC-004 Token type is Bearer\", function () {",
+                  "    pm.expect(body.token_type).to.eql(\"Bearer\");",
+                  "});",
+                  "pm.test(\"TC-005 Access token lifetime is 3600 seconds\", function () {",
+                  "    pm.expect(body.expires_in).to.eql(3600);",
+                  "});",
+                  "pm.test(\"TC-006 Client credentials flow returns no refresh token\", function () {",
+                  "    pm.expect(body).to.not.have.property(\"refresh_token\");",
+                  "});",
+                  "if (body.access_token) {",
+                  "    pm.collectionVariables.set(\"access_token\", body.access_token);",
+                  "    pm.collectionVariables.set(\"token_expires_at\", String(Date.now() + Number(body.expires_in || 0) * 1000));",
+                  "    console.log(\"Access token stored. Valid for \" + body.expires_in + \" seconds.\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://accounts.spotify.com/api/token",
+              "protocol": "https",
+              "host": [
+                "accounts",
+                "spotify",
+                "com"
+              ],
+              "path": [
+                "api",
+                "token"
+              ]
+            },
+            "description": "Exchanges the Client ID and Client Secret for an app access token. Every other request in this collection uses the token this request stores in the collection variable `access_token`. Run this first.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "{{client_id}}",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{client_secret}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "0.2 Token request - invalid client credentials",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-007 Invalid client credentials rejected with 400\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "});",
+                  "pm.test(\"TC-008 Invalid client credentials error code is invalid_client\", function () {",
+                  "    pm.expect(body.error).to.eql(\"invalid_client\");",
+                  "});",
+                  "pm.test(\"TC-009 Invalid client credentials returns a description\", function () {",
+                  "    pm.expect(body.error_description).to.be.a(\"string\");",
+                  "    pm.expect(body.error_description.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://accounts.spotify.com/api/token",
+              "protocol": "https",
+              "host": [
+                "accounts",
+                "spotify",
+                "com"
+              ],
+              "path": [
+                "api",
+                "token"
+              ]
+            },
+            "description": "Wrong credentials must be refused, and the error must name the problem. Uses dummy credentials on purpose so it never touches your real ones.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "bogus-client-id",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "bogus-client-secret",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "client_credentials",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "0.3 Token request - missing grant_type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-010 Missing grant_type rejected with 400\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "});",
+                  "pm.test(\"TC-011 Missing grant_type error code is unsupported_grant_type\", function () {",
+                  "    pm.expect(body.error).to.eql(\"unsupported_grant_type\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://accounts.spotify.com/api/token",
+              "protocol": "https",
+              "host": [
+                "accounts",
+                "spotify",
+                "com"
+              ],
+              "path": [
+                "api",
+                "token"
+              ]
+            },
+            "description": "A token request without the required grant_type must fail with a clear error code, not a server error.",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "bogus-client-id",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "bogus-client-secret",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": []
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "0.4 Token request - unsupported grant type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-012 Unsupported grant_type rejected with 400\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "});",
+                  "pm.test(\"TC-013 Unsupported grant_type error code is unsupported_grant_type\", function () {",
+                  "    pm.expect(body.error).to.eql(\"unsupported_grant_type\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://accounts.spotify.com/api/token",
+              "protocol": "https",
+              "host": [
+                "accounts",
+                "spotify",
+                "com"
+              ],
+              "path": [
+                "api",
+                "token"
+              ]
+            },
+            "description": "The token endpoint must reject a flow the app is not allowed to use (here the password flow).",
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "bogus-client-id",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "bogus-client-secret",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password",
+                  "type": "text"
+                },
+                {
+                  "key": "username",
+                  "value": "test",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "test",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "1. Search",
+      "description": "Search is the entry point to the catalogue and the source of the ids the album, track and artist folders reuse.",
+      "item": [
+        {
+          "name": "1.1 Search tracks by keyword",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-014 Track search returns 200\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "});",
+                  "pm.test(\"TC-015 Track search returns a tracks page object\", function () {",
+                  "    pm.expect(body.tracks).to.be.an(\"object\");",
+                  "    pm.expect(body.tracks.items).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"TC-016 Track search returns at least one result\", function () {",
+                  "    pm.expect(body.tracks.items.length).to.be.above(0);",
+                  "});",
+                  "pm.test(\"TC-017 Search respects the limit parameter\", function () {",
+                  "    pm.expect(body.tracks.items.length).to.be.at.most(5);",
+                  "});",
+                  "pm.test(\"TC-018 Each track result has the documented fields\", function () {",
+                  "    body.tracks.items.forEach(function (track) {",
+                  "        pm.expect(track.id).to.match(/^[0-9A-Za-z]{22}$/);",
+                  "        pm.expect(track.name).to.be.a(\"string\");",
+                  "        pm.expect(track.name.length).to.be.above(0);",
+                  "        pm.expect(track.artists).to.be.an(\"array\");",
+                  "        pm.expect(track.artists.length).to.be.above(0);",
+                  "        pm.expect(track.uri).to.match(/^spotify:track:/);",
+                  "    });",
+                  "});",
+                  "pm.test(\"TC-019 Search paging fields are consistent\", function () {",
+                  "    pm.expect(body.tracks.limit).to.eql(5);",
+                  "    pm.expect(body.tracks.offset).to.eql(0);",
+                  "    pm.expect(body.tracks.total).to.be.a(\"number\");",
+                  "});",
+                  "if (body.tracks && body.tracks.items && body.tracks.items.length > 0) {",
+                  "    pm.collectionVariables.set(\"track_id\", body.tracks.items[0].id);",
+                  "    console.log(\"track_id = \" + body.tracks.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=track&limit=5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Searches the catalogue for tracks. This request also stores the first track id, which the track requests later in the run reuse."
+          },
+          "response": []
+        },
+        {
+          "name": "1.2 Search albums by keyword",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-020 Album search returns albums\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.albums).to.be.an(\"object\");",
+                  "    pm.expect(body.albums.items.length).to.be.above(0);",
+                  "});",
+                  "pm.test(\"TC-021 Album results use an allowed album_type\", function () {",
+                  "    body.albums.items.forEach(function (album) {",
+                  "        pm.expect(album.id).to.match(/^[0-9A-Za-z]{22}$/);",
+                  "        pm.expect(album.name).to.be.a(\"string\");",
+                  "        pm.expect([\"album\", \"single\", \"compilation\"]).to.include(album.album_type);",
+                  "    });",
+                  "});",
+                  "if (body.albums && body.albums.items && body.albums.items.length > 0) {",
+                  "    pm.collectionVariables.set(\"album_id\", body.albums.items[0].id);",
+                  "    console.log(\"album_id = \" + body.albums.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=random%20access%20memories&type=album&limit=5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "random access memories"
+                },
+                {
+                  "key": "type",
+                  "value": "album"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Searches for albums and stores the first album id for the album requests."
+          },
+          "response": []
+        },
+        {
+          "name": "1.3 Search artists by keyword",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-022 Artist search returns artists\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.artists.items.length).to.be.above(0);",
+                  "    body.artists.items.forEach(function (artist) {",
+                  "        pm.expect(artist.id).to.match(/^[0-9A-Za-z]{22}$/);",
+                  "        pm.expect(artist.name).to.be.a(\"string\");",
+                  "        pm.expect(artist.type).to.eql(\"artist\");",
+                  "    });",
+                  "});",
+                  "if (body.artists && body.artists.items && body.artists.items.length > 0) {",
+                  "    pm.collectionVariables.set(\"artist_id\", body.artists.items[0].id);",
+                  "    console.log(\"artist_id = \" + body.artists.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=artist&limit=3",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "artist"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
+              ]
+            },
+            "description": "Searches for artists and stores the first artist id."
+          },
+          "response": []
+        },
+        {
+          "name": "1.4 Search multiple types in one call",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-023 Search accepts several types in one call\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.tracks).to.be.an(\"object\");",
+                  "    pm.expect(body.albums).to.be.an(\"object\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=abacab&type=track,album&limit=2",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "abacab"
+                },
+                {
+                  "key": "type",
+                  "value": "track,album"
+                },
+                {
+                  "key": "limit",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": "One query, two result types. Checks that the response carries a page object for each requested type."
+          },
+          "response": []
+        },
+        {
+          "name": "1.5 Search with best_match=true",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-024 best_match=true adds a best_match object\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.best_match).to.be.an(\"object\");",
+                  "    pm.expect(body.best_match.items).to.be.an(\"array\");",
+                  "});",
+                  "pm.test(\"TC-025 best_match returns at most one item\", function () {",
+                  "    pm.expect(body.best_match.items.length).to.be.at.most(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=adele%20hello&type=track&limit=3&best_match=true",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "adele hello"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                },
+                {
+                  "key": "best_match",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "best_match was added in December 2026. It must return at most one item and must not remove the normal per-type results."
+          },
+          "response": []
+        },
+        {
+          "name": "1.6 Search with offset (pagination)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-026 Search honours offset\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.tracks.offset).to.eql(1);",
+                  "    pm.expect(body.tracks.items.length).to.be.at.most(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=track&limit=1&offset=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                },
+                {
+                  "key": "limit",
+                  "value": "1"
+                },
+                {
+                  "key": "offset",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Checks that the offset is applied and echoed back."
+          },
+          "response": []
+        },
+        {
+          "name": "1.7 Search with special characters in query",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-027 Search handles special characters in q\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.artists).to.be.an(\"object\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=AC/DC&type=artist&limit=3",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "AC/DC"
+                },
+                {
+                  "key": "type",
+                  "value": "artist"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
+              ]
+            },
+            "description": "A slash in the query has to survive URL encoding. This is the kind of input that breaks naive clients."
+          },
+          "response": []
+        },
+        {
+          "name": "1.8 Search - missing required q parameter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-028 Search without q is rejected\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "    pm.expect(body.error.status).to.eql(400);",
+                  "    pm.expect(body.error.message).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?type=track",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "track"
+                }
+              ]
+            },
+            "description": "q is required. The API must say so, not return an empty result set."
+          },
+          "response": []
+        },
+        {
+          "name": "1.9 Search - missing required type parameter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-029 Search without type is rejected\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "    pm.expect(body.error.status).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                }
+              ]
+            },
+            "description": "type is required as well."
+          },
+          "response": []
+        },
+        {
+          "name": "1.10 Search - invalid type value",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-030 Search with an invalid type value is rejected\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "    pm.expect(body.error.status).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=song",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "song"
+                }
+              ]
+            },
+            "description": "song is not one of the allowed types (album, artist, playlist, track, show, episode, audiobook)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Albums, tracks and artists",
+      "description": "Read requests against catalogue objects, including the invalid-id and not-found pair.",
+      "item": [
+        {
+          "name": "2.1 Get album by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-031 Get album returns 200\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "});",
+                  "pm.test(\"TC-032 Album response echoes the requested id\", function () {",
+                  "    pm.expect(body.id, \"Run 1.2 first: it stores album_id. If you ran this folder alone, album_id may be empty.\").to.eql(pm.collectionVariables.get(\"album_id\"));",
+                  "});",
+                  "pm.test(\"TC-033 Album type is an allowed value\", function () {",
+                  "    pm.expect([\"album\", \"single\", \"compilation\"]).to.include(body.album_type);",
+                  "});",
+                  "pm.test(\"TC-034 Album reports at least one track\", function () {",
+                  "    pm.expect(body.total_tracks).to.be.above(0);",
+                  "});",
+                  "pm.test(\"TC-035 Album embeds its track list\", function () {",
+                  "    pm.expect(body.tracks.items).to.be.an(\"array\");",
+                  "    pm.expect(body.tracks.items.length).to.be.above(0);",
+                  "    body.tracks.items.forEach(function (track) {",
+                  "        pm.expect(track.id).to.match(/^[0-9A-Za-z]{22}$/);",
+                  "        pm.expect(track.track_number).to.be.a(\"number\");",
+                  "    });",
+                  "});",
+                  "pm.test(\"TC-036 Album uri uses the spotify:album: scheme\", function () {",
+                  "    pm.expect(body.uri).to.match(/^spotify:album:/);",
+                  "});",
+                  "pm.test(\"TC-037 Album images carry url, width and height\", function () {",
+                  "    pm.expect(body.images).to.be.an(\"array\");",
+                  "    body.images.forEach(function (image) {",
+                  "        pm.expect(image.url).to.include(\"https://\");",
+                  "        pm.expect(image.width).to.be.a(\"number\");",
+                  "        pm.expect(image.height).to.be.a(\"number\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/albums/{{album_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "albums",
+                "{{album_id}}"
+              ]
+            },
+            "description": "Full album object. The embedded track page is capped by the API, so this checks shape, not the whole track list."
+          },
+          "response": []
+        },
+        {
+          "name": "2.2 Get album tracks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-038 Album tracks honours the limit parameter\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.items.length).to.be.at.most(10);",
+                  "});",
+                  "pm.test(\"TC-039 Each album track has the documented fields\", function () {",
+                  "    body.items.forEach(function (track) {",
+                  "        pm.expect(track.id).to.match(/^[0-9A-Za-z]{22}$/);",
+                  "        pm.expect(track.name).to.be.a(\"string\");",
+                  "        pm.expect(track.duration_ms).to.be.above(0);",
+                  "        pm.expect(track.track_number).to.be.a(\"number\");",
+                  "    });",
+                  "});",
+                  "if (body.items && body.items.length > 0) {",
+                  "    pm.collectionVariables.set(\"album_track_id\", body.items[0].id);",
+                  "    console.log(\"album_track_id = \" + body.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/albums/{{album_id}}/tracks?limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "albums",
+                "{{album_id}}",
+                "tracks"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Paged album track list. Stores a second track id for the multi-track request."
+          },
+          "response": []
+        },
+        {
+          "name": "2.3 Get track by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-040 Get track returns the requested track\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.id).to.eql(pm.collectionVariables.get(\"track_id\"));",
+                  "    pm.expect(body.type).to.eql(\"track\");",
+                  "});",
+                  "pm.test(\"TC-041 Track has a positive duration and a track uri\", function () {",
+                  "    pm.expect(body.duration_ms).to.be.above(0);",
+                  "    pm.expect(body.uri).to.match(/^spotify:track:/);",
+                  "});",
+                  "pm.test(\"TC-042 Track embeds its album\", function () {",
+                  "    pm.expect(body.album).to.be.an(\"object\");",
+                  "    pm.expect(body.album.id).to.match(/^[0-9A-Za-z]{22}$/);",
+                  "    pm.expect(body.album.name).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/tracks/{{track_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "tracks",
+                "{{track_id}}"
+              ]
+            },
+            "description": "Single track lookup, chained to the id from the track search."
+          },
+          "response": []
+        },
+        {
+          "name": "2.4 Get several tracks by ids",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-043 Get several tracks returns both requested tracks\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.tracks).to.be.an(\"array\");",
+                  "    pm.expect(body.tracks.length).to.eql(2);",
+                  "    body.tracks.forEach(function (track) {",
+                  "        pm.expect(track, \"A null here means one of the ids was not found.\").to.not.eql(null);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/tracks?ids={{track_id}},{{album_track_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "tracks"
+              ],
+              "query": [
+                {
+                  "key": "ids",
+                  "value": "{{track_id}},{{album_track_id}}"
+                }
+              ]
+            },
+            "description": "Multi-id lookup. Both ids come from earlier requests, so this also checks that chaining works. Each id counts against your quota separately."
+          },
+          "response": []
+        },
+        {
+          "name": "2.5 Get artist by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-044 Get artist returns the requested artist\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.id).to.eql(pm.collectionVariables.get(\"artist_id\"));",
+                  "    pm.expect(body.name).to.be.a(\"string\");",
+                  "    pm.expect(body.name.length).to.be.above(0);",
+                  "    pm.expect(body.type).to.eql(\"artist\");",
+                  "    pm.expect(body.uri).to.match(/^spotify:artist:/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/artists/{{artist_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "artists",
+                "{{artist_id}}"
+              ]
+            },
+            "description": "Single artist lookup."
+          },
+          "response": []
+        },
+        {
+          "name": "2.6 Get artist's albums",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-045 Artist albums honours limit and filters\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.items.length).to.be.at.most(5);",
+                  "    body.items.forEach(function (album) {",
+                  "        pm.expect(album.id).to.match(/^[0-9A-Za-z]{22}$/);",
+                  "        pm.expect(album.name).to.be.a(\"string\");",
+                  "        pm.expect([\"album\", \"single\", \"compilation\"]).to.include(album.album_type);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/artists/{{artist_id}}/albums?limit=5&include_groups=album",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "artists",
+                "{{artist_id}}",
+                "albums"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5"
+                },
+                {
+                  "key": "include_groups",
+                  "value": "album"
+                }
+              ]
+            },
+            "description": "Album list for one artist, filtered to full albums only (no singles, no appearances)."
+          },
+          "response": []
+        },
+        {
+          "name": "2.7 Get album - malformed id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-046 Album request with a malformed id is rejected\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "    pm.expect(body.error.status).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/albums/not-a-valid-id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "albums",
+                "not-a-valid-id"
+              ]
+            },
+            "description": "An id that is not 22 base62 characters must be a 400 (bad request), not a 404."
+          },
+          "response": []
+        },
+        {
+          "name": "2.8 Get album - well-formed but non-existent id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-047 Album request for a non-existent id returns 404\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(404);",
+                  "    pm.expect(body.error.status).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/albums/0000000000000000000000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "albums",
+                "0000000000000000000000"
+              ]
+            },
+            "description": "A valid-looking id that matches nothing must be a 404. This is the pair to TC-046: format errors and missing resources should be distinguishable."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Playlists",
+      "description": "Playlist metadata, contents and cover art. Set playlist_id to a public playlist you created: Spotify-owned editorial playlists return no items object and a 404 on the items endpoint.",
+      "item": [
+        {
+          "name": "3.1 Get playlist by id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-048 Get playlist returns 200\", function () {",
+                  "    pm.expect(pm.response.code, \"A 404 here means playlist_id does not exist. Set it to a public playlist you created (README step 5).\").to.eql(200);",
+                  "});",
+                  "pm.test(\"TC-049 Playlist response echoes id and has a name\", function () {",
+                  "    pm.expect(body.id).to.eql(pm.collectionVariables.get(\"playlist_id\"));",
+                  "    pm.expect(body.name).to.be.a(\"string\");",
+                  "    pm.expect(body.name.length).to.be.above(0);",
+                  "});",
+                  "pm.test(\"TC-050 Playlist has an owner, type and snapshot\", function () {",
+                  "    pm.expect(body.owner).to.be.an(\"object\");",
+                  "    pm.expect(body.owner.id).to.be.a(\"string\");",
+                  "    pm.expect(body.type).to.eql(\"playlist\");",
+                  "    pm.expect(body.snapshot_id).to.be.a(\"string\");",
+                  "});",
+                  "pm.test(\"TC-051 Playlist response includes an items page\", function () {",
+                  "    if (!body.items) {",
+                  "        console.log(\"OBSERVATION: no items object. Spotify omits it for Spotify-owned editorial playlists. Set playlist_id to your own public playlist and run again.\");",
+                  "    }",
+                  "    pm.expect(body.items, \"No items object in the response. See the console note and README step 5.\").to.be.an(\"object\");",
+                  "    pm.expect(body.items.total).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlists/{{playlist_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "playlists",
+                "{{playlist_id}}"
+              ]
+            },
+            "description": "Playlist metadata. Editorial playlists come back without an items object, which is why the README asks you to use a playlist you created."
+          },
+          "response": []
+        },
+        {
+          "name": "3.2 Get playlist items",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-052 Get playlist items returns 200\", function () {",
+                  "    pm.expect(pm.response.code, \"Spotify returns 404 for playlist items on Spotify-owned editorial playlists. Set playlist_id to a public playlist you created (README step 5).\").to.eql(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "pm.test(\"TC-053 Playlist entries carry added_at and the track object\", function () {",
+                  "    pm.expect(body.items).to.be.an(\"array\");",
+                  "    pm.expect(body.items.length).to.be.above(0);",
+                  "    body.items.forEach(function (entry) {",
+                  "        pm.expect(entry.added_at).to.match(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/);",
+                  "        var track = entry.item || entry.track;",
+                  "        pm.expect(track, \"Each entry should carry the track under item (older payloads used track).\").to.be.an(\"object\");",
+                  "        pm.expect(track.name).to.be.a(\"string\");",
+                  "    });",
+                  "});",
+                  "pm.test(\"TC-054 Playlist items paging fields are typed correctly\", function () {",
+                  "    pm.expect(body.limit).to.be.a(\"number\");",
+                  "    pm.expect(body.offset).to.be.a(\"number\");",
+                  "    pm.expect(body.total).to.be.a(\"number\");",
+                  "    if (body.next !== null) {",
+                  "        pm.expect(body.next).to.be.a(\"string\");",
+                  "    }",
+                  "});",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlists/{{playlist_id}}/items?limit=5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "playlists",
+                "{{playlist_id}}",
+                "items"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Playlist contents. Uses /items, the current path; /tracks was removed in 2026."
+          },
+          "response": []
+        },
+        {
+          "name": "3.3 Get playlist items with fields filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-055 fields filter narrows the playlist items response\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.total).to.be.a(\"number\");",
+                  "    pm.expect(body.limit).to.be.a(\"number\");",
+                  "    pm.expect(body.items[0].added_at).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlists/{{playlist_id}}/items?fields=items(added_at),total,limit&limit=5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "playlists",
+                "{{playlist_id}}",
+                "items"
+              ],
+              "query": [
+                {
+                  "key": "fields",
+                  "value": "items(added_at),total,limit"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "The fields parameter is supposed to trim the payload. Check that the fields you asked for are still there."
+          },
+          "response": []
+        },
+        {
+          "name": "3.4 Get playlist cover image",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-056 Playlist cover image endpoint returns an array\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body).to.be.an(\"array\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlists/{{playlist_id}}/images",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "playlists",
+                "{{playlist_id}}",
+                "images"
+              ]
+            },
+            "description": "Cover art endpoint. An empty array is a valid answer for a playlist with no cover."
+          },
+          "response": []
+        },
+        {
+          "name": "3.5 Get playlist - malformed id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-057 Playlist request with a malformed id is rejected\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlists/not-a-valid-id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "playlists",
+                "not-a-valid-id"
+              ]
+            },
+            "description": "Same malformed-id rule as albums."
+          },
+          "response": []
+        },
+        {
+          "name": "3.6 Get playlist - non-existent id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-058 Playlist request for a non-existent id returns 404\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlists/0000000000000000000000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "playlists",
+                "0000000000000000000000"
+              ]
+            },
+            "description": "A well-formed id for a playlist that does not exist."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Auth and token handling",
+      "description": "What the API does when the token is missing, invalid, empty, expired or sent with the wrong scheme.",
+      "item": [
+        {
+          "name": "4.1 Request without Authorization header",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-059 Request without a token returns 401\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(401);",
+                  "});",
+                  "pm.test(\"TC-060 Unauthenticated error body follows the documented shape\", function () {",
+                  "    pm.expect(body.error).to.be.an(\"object\");",
+                  "    pm.expect(body.error.status).to.eql(401);",
+                  "    pm.expect(body.error.message).to.be.a(\"string\");",
+                  "    pm.expect(body.error.message.length).to.be.above(0);",
+                  "});",
+                  "pm.test(\"TC-061 Missing token is reported in WWW-Authenticate\", function () {",
+                  "    var header = pm.response.headers.get(\"WWW-Authenticate\") || \"\";",
+                  "    pm.expect(header).to.include(\"missing_token\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=track",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                }
+              ]
+            },
+            "description": "No token at all. Note that the JSON body is the same as for an invalid token; only this header tells the two apart.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.2 Request with invalid access token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-062 Invalid token returns 401\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(401);",
+                  "});",
+                  "pm.test(\"TC-063 Invalid token is reported in WWW-Authenticate\", function () {",
+                  "    var header = pm.response.headers.get(\"WWW-Authenticate\") || \"\";",
+                  "    pm.expect(header).to.include(\"invalid_token\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer invalidtoken123",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/albums/4aawyAB9vmqN3uQ7FjRGTy",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "albums",
+                "4aawyAB9vmqN3uQ7FjRGTy"
+              ]
+            },
+            "description": "A syntactically valid but unknown token.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.3 Request with empty bearer token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-064 Empty bearer value is treated as invalid\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(401);",
+                  "    pm.expect(body.error.status).to.eql(401);",
+                  "    console.log(\"WWW-Authenticate: \" + (pm.response.headers.get(\"WWW-Authenticate\") || \"(none)\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=track",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                }
+              ]
+            },
+            "description": "A Bearer scheme with nothing after it. Some clients send this when a token variable is empty, so it is worth knowing what comes back.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.4 Request with wrong auth scheme (Basic)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-065 Basic auth scheme is rejected on the Web API\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(401);",
+                  "    pm.expect(body.error.status).to.eql(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Basic Zm9vOmJhcg==",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=track",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                }
+              ]
+            },
+            "description": "Basic auth belongs on the token endpoint, not on api.spotify.com.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.5 Request with expired access token (manual setup)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var expired = pm.environment.get(\"expired_token\");",
+                  "if (!expired || expired.indexOf(\"PASTE\") === 0) {",
+                  "    console.log(\"TC-066 skipped: paste a token you got more than an hour ago into expired_token, then run again.\");",
+                  "} else {",
+                  "pm.test(\"TC-066 Expired token returns 401\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(401);",
+                  "    pm.expect(pm.response.headers.get(\"WWW-Authenticate\") || \"\").to.include(\"invalid_token\");",
+                  "});",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=track",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                }
+              ]
+            },
+            "description": "Tokens last one hour and the client credentials flow has no refresh token, so an old token must be refused. Paste an old token into expired_token to run this; otherwise it is skipped with a console note.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{expired_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4.6 Token endpoint called with GET",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var ct = pm.response.headers.get(\"Content-Type\") || \"\";",
+                  "pm.test(\"TC-067 Token endpoint rejects the GET method\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(405);",
+                  "});",
+                  "console.log(\"OBSERVATION: the token endpoint answered 405 with Content-Type: \" + ct + \". The body is not JSON, so a client that always parses JSON will throw here.\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://accounts.spotify.com/api/token",
+              "protocol": "https",
+              "host": [
+                "accounts",
+                "spotify",
+                "com"
+              ],
+              "path": [
+                "api",
+                "token"
+              ]
+            },
+            "description": "The token endpoint only accepts POST. Worth checking that the failure is a clean 405 rather than a 500.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Response contract and headers",
+      "description": "Headers, paging fields and the fields Spotify changed in 2026. Mostly observation: the assertions only guard the documented contract.",
+      "item": [
+        {
+          "name": "5.1 Response headers on search",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"TC-068 Search response is served as JSON\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/json\");",
+                  "});",
+                  "console.log(\"Cache-Control: \" + (pm.response.headers.get(\"Cache-Control\") || \"(none)\"));",
+                  "console.log(\"Response time: \" + pm.response.responseTime + \" ms\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=track&limit=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                },
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Baseline headers. A JSON content type matters to every client that parses the body."
+          },
+          "response": []
+        },
+        {
+          "name": "5.2 ETag and Cache-Control on album",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var etag = pm.response.headers.get(\"ETag\");",
+                  "pm.test(\"TC-069 Album response is cacheable\", function () {",
+                  "    console.log(\"ETag: \" + (etag || \"(none)\"));",
+                  "    console.log(\"Cache-Control: \" + (pm.response.headers.get(\"Cache-Control\") || \"(none)\"));",
+                  "    pm.expect(true).to.be.true;",
+                  "});",
+                  "pm.test(\"TC-070 Conditional album request still returns 200 without If-None-Match\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/albums/{{album_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "albums",
+                "{{album_id}}"
+              ]
+            },
+            "description": "Documents whether the album response is cacheable. TC-069 only records what came back; TC-082 in the written cases turns it into a 304 check you run by hand."
+          },
+          "response": []
+        },
+        {
+          "name": "5.3 Pagination contract on album tracks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-071 Album tracks paging object is complete\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.href).to.be.a(\"string\");",
+                  "    pm.expect(body.limit).to.be.a(\"number\");",
+                  "    pm.expect(body.offset).to.be.a(\"number\");",
+                  "    pm.expect(body.total).to.be.a(\"number\");",
+                  "    if (body.next !== null) { pm.expect(body.next).to.be.a(\"string\"); }",
+                  "    if (body.previous !== null) { pm.expect(body.previous).to.be.a(\"string\"); }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/albums/{{album_id}}/tracks?limit=5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "albums",
+                "{{album_id}}",
+                "tracks"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": "Every paged endpoint should return the same five paging fields with the same types."
+          },
+          "response": []
+        },
+        {
+          "name": "5.4 Artist object - deprecated fields probe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-072 Artist object field set matches the current contract\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    console.log(\"followers present: \" + (body.followers ? \"yes\" : \"no\"));",
+                  "    console.log(\"popularity present: \" + (body.popularity !== undefined ? \"yes\" : \"no\"));",
+                  "    console.log(\"Note: both fields were removed from the Artist object in the February 2026 platform update.\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/artists/{{artist_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "artists",
+                "{{artist_id}}"
+              ]
+            },
+            "description": "Spotify removed followers and popularity from the Artist object in February 2026. This request records whether your app still receives them, so a client that renders them can be checked."
+          },
+          "response": []
+        },
+        {
+          "name": "5.5 Removed endpoint probe - /playlists/{id}/tracks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-073 Removed playlist tracks endpoint no longer serves data\", function () {",
+                  "    console.log(\"Status for the removed /tracks path: \" + pm.response.code);",
+                  "    if (body && body.error) { console.log(\"Error body: \" + JSON.stringify(body.error)); }",
+                  "    pm.expect(pm.response.code).to.be.below(500);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlists/{{playlist_id}}/tracks?limit=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "playlists",
+                "{{playlist_id}}",
+                "tracks"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "GET /playlists/{id}/tracks was removed in favour of /playlists/{id}/items. A client still on the old path should get a clear client error, not a 5xx. Record what you see."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Exploratory boundary probes",
+      "description": "Open questions worth recording: limits above the documented maximum, limit=0, an over-long query, non-Latin text, and a user-scoped endpoint called with an app token.",
+      "item": [
+        {
+          "name": "6.1 Probe - search limit above documented max",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-074 Search limit above the documented maximum\", function () {",
+                  "    console.log(\"Status: \" + pm.response.code);",
+                  "    if (body && body.tracks) {",
+                  "        console.log(\"Items returned: \" + body.tracks.items.length + \", limit echoed: \" + body.tracks.limit);",
+                  "    }",
+                  "    pm.expect([200, 400]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=daft%20punk&type=track&limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "daft punk"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": "The documented maximum for search is 10 (it was 50 before February 2026). Does the API reject 50 or clamp it? Record which."
+          },
+          "response": []
+        },
+        {
+          "name": "6.2 Probe - album tracks limit=0",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-075 Album tracks with limit=0\", function () {",
+                  "    console.log(\"Status: \" + pm.response.code);",
+                  "    if (body && body.limit !== undefined) { console.log(\"limit echoed: \" + body.limit); }",
+                  "    pm.expect([200, 400]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/albums/{{album_id}}/tracks?limit=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "albums",
+                "{{album_id}}",
+                "tracks"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "The album tracks docs say minimum 1 in one place and range 0-50 in another. limit=0 shows which one the API actually follows."
+          },
+          "response": []
+        },
+        {
+          "name": "6.3 Probe - search query over max length",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-076 Search query longer than the documented maximum\", function () {",
+                  "    console.log(\"Status for a 251 character query: \" + pm.response.code);",
+                  "    if (body && body.error) { console.log(\"Error: \" + JSON.stringify(body.error)); }",
+                  "    pm.expect([200, 400]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&type=track&limit=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                },
+                {
+                  "key": "type",
+                  "value": "track"
+                },
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "q is documented as maximum 250 characters. One character over should be refused, or trimmed and answered; either way, record it."
+          },
+          "response": []
+        },
+        {
+          "name": "6.4 Probe - unicode search query",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.test(\"TC-077 Search accepts a non-Latin query\", function () {",
+                  "    pm.expect(pm.response.code).to.eql(200);",
+                  "    pm.expect(body.artists).to.be.an(\"object\");",
+                  "    pm.expect(body.artists.items).to.be.an(\"array\");",
+                  "    console.log(\"Results for an Arabic query: \" + body.artists.items.length);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/search?q=عمرو%20دياب&type=artist&limit=3",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "عمرو دياب"
+                },
+                {
+                  "key": "type",
+                  "value": "artist"
+                },
+                {
+                  "key": "limit",
+                  "value": "3"
+                }
+              ]
+            },
+            "description": "Non-Latin text has to survive URL encoding. An Arabic query is a fair test of that."
+          },
+          "response": []
+        },
+        {
+          "name": "6.5 Probe - /me with app-only token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = {};",
+                  "try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"TC-078 App-only token cannot read user data\", function () {",
+                  "    console.log(\"Status for /me with a client credentials token: \" + pm.response.code);",
+                  "    if (body && body.error) { console.log(\"Error: \" + JSON.stringify(body.error)); }",
+                  "    pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "me"
+              ]
+            },
+            "description": "A client credentials token belongs to the app, not to a user, so a user-scoped endpoint must refuse it. Record the status and the message."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "spotify-api-testing-runner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Newman runner for the Spotify Web API Postman collection",
+  "scripts": {
+    "test": "bash run-tests.sh"
+  },
+  "devDependencies": {
+    "newman": "^6.2.1",
+    "newman-reporter-htmlextra": "^1.23.1"
+  }
+}
